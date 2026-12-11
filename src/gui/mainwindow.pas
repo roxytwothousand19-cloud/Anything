@@ -50,6 +50,7 @@ type
     FWatcher: TFsWatcher;
     FConfig: TScanConfig;
     FResultText: string;
+    FIcons: TImageList;
     FUpdateText: string;
     FResults: TEntryList;
     FSortColumn: TSortColumn;
@@ -74,7 +75,7 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLType, LCLIntf, Clipbrd, FormatUtils, IndexUpdater;
+  LCLType, LCLIntf, Clipbrd, FormatUtils, IndexUpdater, FileIcons;
 
 const
   // batch bursts of file-system events: apply once things are quiet for
@@ -91,6 +92,8 @@ procedure TMainForm.FormCreate(Sender: TObject);
 begin
   FSortColumn := scName;
   FConfig := DefaultScanConfig;
+  FIcons := CreateFileIcons(Self);
+  ListResults.SmallImages := FIcons;
   StartScan;
 end;
 
@@ -235,6 +238,10 @@ begin
   Idx := FResults[Item.Index];
   E := FIndex.Entry(Idx);
   Item.Caption := E^.Name;
+  if efDir in E^.Flags then
+    Item.ImageIndex := IconFolder
+  else
+    Item.ImageIndex := IconFile;
   Item.SubItems.Add(FIndex.FolderPath(Idx));
   if efDir in E^.Flags then
     Item.SubItems.Add('')

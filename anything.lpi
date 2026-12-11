@@ -167,6 +167,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="IndexUpdater"/>
       </Unit>
+      <Unit>
+        <Filename Value="src/gui/fileicons.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="FileIcons"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
