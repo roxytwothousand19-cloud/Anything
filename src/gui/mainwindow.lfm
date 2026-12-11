@@ -1,0 +1,102 @@
+object MainForm: TMainForm
+  Left = 300
+  Height = 600
+  Top = 200
+  Width = 1000
+  Caption = 'Anything'
+  ClientHeight = 600
+  ClientWidth = 1000
+  KeyPreview = True
+  Position = poScreenCenter
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
+  object EditSearch: TEdit
+    Left = 0
+    Height = 32
+    Top = 0
+    Width = 1000
+    Align = alTop
+    BorderSpacing.Around = 6
+    TabOrder = 0
+    TextHint = 'Zoeken...  (bijv. *.pas   ext:png;jpg   path:src   !backup   folder:)'
+    OnChange = EditSearchChange
+    OnKeyDown = EditSearchKeyDown
+  end
+  object ListResults: TListView
+    Left = 0
+    Height = 532
+    Top = 44
+    Width = 1000
+    Align = alClient
+    Columns = <
+      item
+        Caption = 'Naam'
+        Width = 280
+      end
+      item
+        Caption = 'Map'
+        Width = 440
+      end
+      item
+        Alignment = taRightJustify
+        Caption = 'Grootte'
+        Width = 100
+      end
+      item
+        Caption = 'Gewijzigd'
+        Width = 150
+      end>
+    OwnerData = True
+    PopupMenu = PopupResults
+    ReadOnly = True
+    RowSelect = True
+    TabOrder = 1
+    ViewStyle = vsReport
+    OnColumnClick = ListResultsColumnClick
+    OnData = ListResultsData
+    OnDblClick = ListResultsDblClick
+    OnKeyDown = ListResultsKeyDown
+  end
+  object StatusBar: TStatusBar
+    Left = 0
+    Height = 22
+    Top = 578
+    Width = 1000
+    Panels = <>
+    SimplePanel = True
+  end
+  object TimerPoll: TTimer
+    Enabled = False
+    Interval = 40
+    OnTimer = TimerPollTimer
+    Left = 64
+    Top = 96
+  end
+  object PopupResults: TPopupMenu
+    Left = 160
+    Top = 96
+    object MenuOpen: TMenuItem
+      Caption = 'Openen'
+      Default = True
+      OnClick = MenuOpenClick
+    end
+    object MenuOpenFolder: TMenuItem
+      Caption = 'Map openen'
+      ShortCut = 16397
+      OnClick = MenuOpenFolderClick
+    end
+    object MenuCopyPath: TMenuItem
+      Caption = 'Volledig pad kopiëren'
+      OnClick = MenuCopyPathClick
+    end
+    object MenuSep: TMenuItem
+      Caption = '-'
+    end
+    object MenuRescan: TMenuItem
+      Caption = 'Index opnieuw opbouwen'
+      ShortCut = 116
+      OnClick = MenuRescanClick
+    end
+  end
+end
