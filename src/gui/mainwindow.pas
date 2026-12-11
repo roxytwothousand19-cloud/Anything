@@ -12,7 +12,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, ComCtrls, StdCtrls, ExtCtrls, Menus,
-  FileIndex, ScanConfig, Scanner, Searcher, ResultSort, FsWatcher;
+  Grids, FileIndex, ScanConfig, Scanner, Searcher, ResultSort, FsWatcher,
+  ResultView;
 
 type
 
@@ -20,7 +21,7 @@ type
 
   TMainForm = class(TForm)
     EditSearch: TEdit;
-    ListResults: TListView;
+    GridResults: TDrawGrid;
     MenuOpen: TMenuItem;
     MenuOpenFolder: TMenuItem;
     MenuCopyPath: TMenuItem;
@@ -34,10 +35,10 @@ type
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure ListResultsColumnClick(Sender: TObject; Column: TListColumn);
-    procedure ListResultsData(Sender: TObject; Item: TListItem);
-    procedure ListResultsDblClick(Sender: TObject);
-    procedure ListResultsKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure GridResultsDblClick(Sender: TObject);
+    procedure GridResultsHeaderClick(Sender: TObject; IsColumn: Boolean;
+      Index: Integer);
+    procedure GridResultsKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MenuCopyPathClick(Sender: TObject);
     procedure MenuOpenClick(Sender: TObject);
     procedure MenuOpenFolderClick(Sender: TObject);
@@ -51,6 +52,8 @@ type
     FConfig: TScanConfig;
     FResultText: string;
     FIcons: TImageList;
+    FView: TResultView;
+    FKeepSelection: Boolean;  // next results: keep selection (sort, live update)
     FUpdateText: string;
     FResults: TEntryList;
     FSortColumn: TSortColumn;
@@ -61,9 +64,7 @@ type
     procedure StopSearch;
     procedure StopWatcher;
     procedure ApplyLiveChanges;
-    procedure ShowResults;
     procedure UpdateStatus;
-    function SelectedEntry: Int32;
     procedure SetStatus(const AText: string);
   end;
 
@@ -84,7 +85,8 @@ const
   MaxWaitMs = 2000;
 
 const
-  ColumnSort: array[0..3] of TSortColumn = (scName, scPath, scSize, scModified);
+  ColumnSort: array[ColName..ColModified] of TSortColumn =
+    (scName, scPath, scSize, scModified);
 
 { TMainForm }
 
@@ -93,7 +95,8 @@ begin
   FSortColumn := scName;
   FConfig := DefaultScanConfig;
   FIcons := CreateFileIcons(Self);
-  ListResults.SmallImages := FIcons;
+  FView := TResultView.Create(GridResults, FIcons);
+  FView.SetSortIndicator(ColName, False);
   StartScan;
 end;
 
@@ -103,6 +106,7 @@ begin
   StopWatcher;
   FreeAndNil(FScanner);
   FreeAndNil(FIndex);
+  FreeAndNil(FView);
 end;
 
 procedure TMainForm.StartScan;
@@ -142,6 +146,7 @@ begin
     FUpdateText := Format('bijgewerkt %s: +%d  -%d  ~%d',
       [FormatDateTime('hh:nn:ss', Now), Stats.Added, Stats.Removed, Stats.Changed]);
   StartSearch;
+  FKeepSelection := True;
 end;
 
 procedure TMainForm.StartSearch;
@@ -166,7 +171,7 @@ begin
       // the old index may still be in use by a running search
       StopSearch;
       FResults := nil;
-      ListResults.Items.Count := 0;
+      FView.Clear;
       FIndex.Free;
       FIndex := NewIndex;
       FResultText := Format('index klaar in %.1f s', [(GetTickCount64 - FScanStart) / 1000]);
@@ -195,7 +200,8 @@ begin
     FResultText := Format('%s resultaten (%d ms)',
       [FormatCount(Length(FResults)), FSearcher.ElapsedMs]);
     FreeAndNil(FSearcher);
-    ShowResults;
+    FView.SetResults(FIndex, FResults, FKeepSelection);
+    FKeepSelection := False;
   end;
 
   if (FScanner = nil) and (FIndex <> nil) then
@@ -217,44 +223,14 @@ begin
   SetStatus(S);
 end;
 
-procedure TMainForm.ShowResults;
-begin
-  ListResults.Items.BeginUpdate;
-  try
-    ListResults.Items.Count := Length(FResults);
-  finally
-    ListResults.Items.EndUpdate;
-  end;
-  ListResults.Invalidate;
-end;
-
-procedure TMainForm.ListResultsData(Sender: TObject; Item: TListItem);
-var
-  Idx: Int32;
-  E: PFileEntry;
-begin
-  if (FIndex = nil) or (Item.Index >= Length(FResults)) then
-    Exit;
-  Idx := FResults[Item.Index];
-  E := FIndex.Entry(Idx);
-  Item.Caption := E^.Name;
-  if efDir in E^.Flags then
-    Item.ImageIndex := IconFolder
-  else
-    Item.ImageIndex := IconFile;
-  Item.SubItems.Add(FIndex.FolderPath(Idx));
-  if efDir in E^.Flags then
-    Item.SubItems.Add('')
-  else
-    Item.SubItems.Add(FormatSize(E^.Size));
-  Item.SubItems.Add(FormatUnixTime(E^.MTime));
-end;
-
-procedure TMainForm.ListResultsColumnClick(Sender: TObject; Column: TListColumn);
+procedure TMainForm.GridResultsHeaderClick(Sender: TObject; IsColumn: Boolean;
+  Index: Integer);
 var
   NewCol: TSortColumn;
 begin
-  NewCol := ColumnSort[Column.Index];
+  if not IsColumn or (Index < ColName) or (Index > ColModified) then
+    Exit;
+  NewCol := ColumnSort[Index];
   if NewCol = FSortColumn then
     FSortDescending := not FSortDescending
   else
@@ -263,22 +239,24 @@ begin
     // sizes and dates: largest / newest first is usually what you want
     FSortDescending := NewCol in [scSize, scModified];
   end;
+  FView.SetSortIndicator(Index, FSortDescending);
   StartSearch;
+  FKeepSelection := True;
 end;
 
 procedure TMainForm.EditSearchChange(Sender: TObject);
 begin
+  FKeepSelection := False;  // new text: start at the top
   StartSearch;
 end;
 
 procedure TMainForm.EditSearchKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  if (Key = VK_DOWN) and (ListResults.Items.Count > 0) then
+  if (Key = VK_DOWN) and (FView.ResultCount > 0) then
   begin
-    ListResults.SetFocus;
-    if ListResults.ItemIndex < 0 then
-      ListResults.ItemIndex := 0;
+    GridResults.SetFocus;
+    FView.SelectFirst;
     Key := 0;
   end;
 end;
@@ -298,7 +276,7 @@ begin
   end;
 end;
 
-procedure TMainForm.ListResultsKeyDown(Sender: TObject; var Key: Word;
+procedure TMainForm.GridResultsKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
   if Key = VK_RETURN then
@@ -311,25 +289,21 @@ begin
   end;
 end;
 
-procedure TMainForm.ListResultsDblClick(Sender: TObject);
+procedure TMainForm.GridResultsDblClick(Sender: TObject);
+var
+  P: TPoint;
 begin
-  MenuOpenClick(nil);
-end;
-
-function TMainForm.SelectedEntry: Int32;
-begin
-  if (FIndex = nil) or (ListResults.ItemIndex < 0)
-    or (ListResults.ItemIndex >= Length(FResults)) then
-    Result := -1
-  else
-    Result := FResults[ListResults.ItemIndex];
+  // ignore double clicks on the header (those resize or sort)
+  P := GridResults.ScreenToClient(Mouse.CursorPos);
+  if FView.EntryAt(P.X, P.Y) >= 0 then
+    MenuOpenClick(nil);
 end;
 
 procedure TMainForm.MenuOpenClick(Sender: TObject);
 var
   Idx: Int32;
 begin
-  Idx := SelectedEntry;
+  Idx := FView.SelectedEntry;
   if Idx >= 0 then
     OpenDocument(FIndex.FullPath(Idx));
 end;
@@ -338,7 +312,7 @@ procedure TMainForm.MenuOpenFolderClick(Sender: TObject);
 var
   Idx: Int32;
 begin
-  Idx := SelectedEntry;
+  Idx := FView.SelectedEntry;
   if Idx >= 0 then
     OpenDocument(FIndex.FolderPath(Idx));
 end;
@@ -347,7 +321,7 @@ procedure TMainForm.MenuCopyPathClick(Sender: TObject);
 var
   Idx: Int32;
 begin
-  Idx := SelectedEntry;
+  Idx := FView.SelectedEntry;
   if Idx >= 0 then
     Clipboard.AsText := FIndex.FullPath(Idx);
 end;

@@ -168,6 +168,11 @@
         <UnitName Value="IndexUpdater"/>
       </Unit>
       <Unit>
+        <Filename Value="src/gui/resultview.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="ResultView"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/gui/fileicons.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="FileIcons"/>

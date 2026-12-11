@@ -23,40 +23,43 @@ object MainForm: TMainForm
     OnChange = EditSearchChange
     OnKeyDown = EditSearchKeyDown
   end
-  object ListResults: TListView
+  object GridResults: TDrawGrid
     Left = 0
     Height = 532
     Top = 44
     Width = 1000
     Align = alClient
-    Columns = <
+    BorderStyle = bsNone
+    Columns = <    
       item
-        Caption = 'Naam'
-        Width = 280
-      end
+        Title.Caption = 'Naam'
+        Width = 300
+      end    
       item
-        Caption = 'Map'
-        Width = 440
-      end
+        Title.Caption = 'Map'
+        Width = 420
+      end    
       item
         Alignment = taRightJustify
-        Caption = 'Grootte'
+        Title.Alignment = taRightJustify
+        Title.Caption = 'Grootte'
         Width = 100
-      end
+      end    
       item
-        Caption = 'Gewijzigd'
+        Title.Caption = 'Gewijzigd'
         Width = 150
       end>
-    OwnerData = True
+    DefaultRowHeight = 22
+    FixedCols = 0
+    FocusRectVisible = False
+    Options = [goFixedVertLine, goFixedHorzLine, goColSizing, goRowSelect, goThumbTracking, goSmoothScroll, goHeaderHotTracking, goHeaderPushedLook]
     PopupMenu = PopupResults
-    ReadOnly = True
-    RowSelect = True
+    RowCount = 1
     TabOrder = 1
-    ViewStyle = vsReport
-    OnColumnClick = ListResultsColumnClick
-    OnData = ListResultsData
-    OnDblClick = ListResultsDblClick
-    OnKeyDown = ListResultsKeyDown
+    TitleStyle = tsNative
+    OnDblClick = GridResultsDblClick
+    OnHeaderClick = GridResultsHeaderClick
+    OnKeyDown = GridResultsKeyDown
   end
   object StatusBar: TStatusBar
     Left = 0

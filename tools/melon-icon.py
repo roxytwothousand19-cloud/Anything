@@ -61,6 +61,46 @@ ImageDraw.Draw(outline).ellipse(box, outline=(25, 70, 28, 255), width=int(S * 0.
 img.alpha_composite(body)
 img.alpha_composite(outline)
 
+# a slice cut out from top to bottom: the cut runs along two meridians of the
+# melon, so the red flesh shows as a band that narrows towards both poles
+def meridian(theta_deg, steps=80):
+    """Points of the meridian at longitude theta (0 = front centre), top to bottom."""
+    st = math.sin(math.radians(theta_deg))
+    pts = []
+    for i in range(steps + 1):
+        v = -1 + 2 * i / steps
+        pts.append((cx + rx * st * math.sqrt(max(0.0, 1 - v * v)), cy + v * ry))
+    return pts
+
+def band(t0, t1):
+    return meridian(t0) + meridian(t1)[::-1]
+
+T0, T1 = 12, 62
+d = ImageDraw.Draw(img)
+d.polygon(band(T0 - 2, T1 + 2), fill=(25, 70, 28, 255))      # dark skin edge
+d.polygon(band(T0, T1), fill=(214, 238, 190, 255))           # pale rind
+d.polygon(band(T0 + 4, T1 - 5), fill=(226, 52, 62, 255))     # red flesh
+d.polygon(band(T0 + 12, T1 - 16), fill=(238, 80, 86, 255))   # lighter centre: depth
+
+# seeds: small dark teardrops along the band, pointing up
+def seed(px, py, size):
+    L, W = size, size * 0.58
+    pts = []
+    for i in range(24):
+        t = i / 24 * 2 * math.pi
+        r = 0.5 * (1 - math.sin(t))           # pointed at the top
+        x = math.cos(t) * W * 0.5 * (0.35 + 0.65 * r)
+        y = math.sin(t) * L * 0.5
+        pts.append((px + x, py + y))
+    d.polygon(pts, fill=(30, 22, 22, 255))
+    d.ellipse((px - S * 0.007, py + L * 0.05, px + S * 0.003, py + L * 0.15), fill=(120, 100, 100, 255))
+
+mid = (T0 + T1) / 2
+for v, dt in [(-0.55, -4), (-0.2, 5), (0.15, -6), (0.5, 4), (0.0, 13), (-0.38, -12), (0.33, -13)]:
+    st = math.sin(math.radians(mid + dt))
+    px = cx + rx * st * math.sqrt(1 - v * v)
+    seed(px, cy + v * ry, S * 0.055)
+
 # stem and leaf
 d = ImageDraw.Draw(img)
 top = cy - ry
