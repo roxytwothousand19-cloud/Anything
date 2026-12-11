@@ -143,7 +143,7 @@ begin
   StopSearch;  // the index is about to change
   Stats := ApplyChanges(FIndex, Folders, FConfig, FWatcher);
   if (Stats.Added > 0) or (Stats.Removed > 0) or (Stats.Changed > 0) then
-    FUpdateText := Format('bijgewerkt %s: +%d  -%d  ~%d',
+    FUpdateText := Format('updated %s: +%d  -%d  ~%d',
       [FormatDateTime('hh:nn:ss', Now), Stats.Added, Stats.Removed, Stats.Changed]);
   StartSearch;
   FKeepSelection := True;
@@ -174,12 +174,12 @@ begin
       FView.Clear;
       FIndex.Free;
       FIndex := NewIndex;
-      FResultText := Format('index klaar in %.1f s', [(GetTickCount64 - FScanStart) / 1000]);
+      FResultText := Format('index ready in %.1f s', [(GetTickCount64 - FScanStart) / 1000]);
       FWatcher := CreateWatcher(FIndex);
       StartSearch;
     end
     else
-      SetStatus(Format('Indexeren... %s items', [FormatCount(FScanner.EntryCount)]));
+      SetStatus(Format('Indexing... %s items', [FormatCount(FScanner.EntryCount)]));
   end;
 
   if (FWatcher <> nil) and FWatcher.Ready then
@@ -197,7 +197,7 @@ begin
   if (FSearcher <> nil) and FSearcher.Done then
   begin
     FResults := FSearcher.Results;
-    FResultText := Format('%s resultaten (%d ms)',
+    FResultText := Format('%s results (%d ms)',
       [FormatCount(Length(FResults)), FSearcher.ElapsedMs]);
     FreeAndNil(FSearcher);
     FView.SetResults(FIndex, FResults, FKeepSelection);
@@ -217,7 +217,7 @@ begin
   if FWatcher <> nil then
     S := S + '  -  ' + FWatcher.Description
   else
-    S := S + '  -  niet live (F5 = opnieuw indexeren)';
+    S := S + '  -  not live (F5 = rebuild index)';
   if FUpdateText <> '' then
     S := S + '  -  ' + FUpdateText;
   SetStatus(S);

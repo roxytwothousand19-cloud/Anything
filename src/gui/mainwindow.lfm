@@ -19,7 +19,7 @@ object MainForm: TMainForm
     Align = alTop
     BorderSpacing.Around = 6
     TabOrder = 0
-    TextHint = 'Zoeken...  (bijv. *.pas   ext:png;jpg   path:src   !backup   folder:)'
+    TextHint = 'Search...  (e.g. *.pas   ext:png;jpg   path:src   !backup   folder:)'
     OnChange = EditSearchChange
     OnKeyDown = EditSearchKeyDown
   end
@@ -32,21 +32,21 @@ object MainForm: TMainForm
     BorderStyle = bsNone
     Columns = <    
       item
-        Title.Caption = 'Naam'
+        Title.Caption = 'Name'
         Width = 300
       end    
       item
-        Title.Caption = 'Map'
+        Title.Caption = 'Folder'
         Width = 420
       end    
       item
         Alignment = taRightJustify
         Title.Alignment = taRightJustify
-        Title.Caption = 'Grootte'
+        Title.Caption = 'Size'
         Width = 100
       end    
       item
-        Title.Caption = 'Gewijzigd'
+        Title.Caption = 'Modified'
         Width = 150
       end>
     DefaultRowHeight = 22
@@ -80,24 +80,24 @@ object MainForm: TMainForm
     Left = 160
     Top = 96
     object MenuOpen: TMenuItem
-      Caption = 'Openen'
+      Caption = 'Open'
       Default = True
       OnClick = MenuOpenClick
     end
     object MenuOpenFolder: TMenuItem
-      Caption = 'Map openen'
+      Caption = 'Open containing folder'
       ShortCut = 16397
       OnClick = MenuOpenFolderClick
     end
     object MenuCopyPath: TMenuItem
-      Caption = 'Volledig pad kopiëren'
+      Caption = 'Copy full path'
       OnClick = MenuCopyPathClick
     end
     object MenuSep: TMenuItem
       Caption = '-'
     end
     object MenuRescan: TMenuItem
-      Caption = 'Index opnieuw opbouwen'
+      Caption = 'Rebuild index'
       ShortCut = 116
       OnClick = MenuRescanClick
     end

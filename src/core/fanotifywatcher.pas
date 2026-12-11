@@ -188,7 +188,7 @@ begin
     or FAN_NONBLOCK, O_RDONLY or O_LARGEFILE);
   if FFd < 0 then
   begin
-    SetDescription(Format('live bijwerken niet beschikbaar (fanotify_init: %s)',
+    SetDescription(Format('live updates not available (fanotify_init: %s)',
       [SysErrorMessage(LibcErrno)]));
     Exit;
   end;
@@ -242,17 +242,17 @@ procedure TFanotifyWatcher.UpdateDescription;
 begin
   case FMode of
     fmFilesystem:
-      SetDescription('live: fanotify, hele bestandssysteem');
+      SetDescription('live: fanotify, whole file system');
     fmPerFolder:
       if FMarkLimitHit then
-        SetDescription(Format('live: fanotify per map, %s mappen (limiet bereikt, '
-          + 'rest niet live)', [FormatCount(FMarkedFolders)]))
+        SetDescription(Format('live: fanotify per folder, %s folders (limit reached, '
+          + 'the rest is not live)', [FormatCount(FMarkedFolders)]))
       else
-        SetDescription(Format('live: fanotify per map, %s mappen',
+        SetDescription(Format('live: fanotify per folder, %s folders',
           [FormatCount(FMarkedFolders)]));
   else
     if FFd >= 0 then
-      SetDescription('live bijwerken niet beschikbaar (geen bestandssysteem met file handles)');
+      SetDescription('live updates not available (no file system with file handles)');
   end;
 end;
 

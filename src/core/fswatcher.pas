@@ -49,7 +49,7 @@ type
       watched too. Called from the GUI thread while no search runs. }
     procedure FolderAdded(AFolder: Int32; const APath: string); virtual; abstract;
     function NeedsRescan: Boolean;
-    { Human-readable state, e.g. 'live (fanotify, per map: 29.770 mappen)'. }
+    { Human-readable state, e.g. 'live: fanotify per folder, 29,770 folders'. }
     function Description: string;
     { True once the initial setup (marks, folder ids) is complete. }
     property Ready: Boolean read FReady;
@@ -78,7 +78,7 @@ constructor TFsWatcher.Create(AIndex: TFileIndex);
 begin
   FIndex := AIndex;
   FLock := TCriticalSection.Create;
-  FDescription := 'live bijwerken: starten...';
+  FDescription := 'live updates: starting...';
   inherited Create(False);
 end;
 
