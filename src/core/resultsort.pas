@@ -1,4 +1,5 @@
-{ Sorts a list of entry indexes by one of the result columns.
+{ Sorts a list of entry indexes by one of the result columns, and keeps the
+  index's precomputed name order up to date during live updates.
 
   Uses a merge sort, so equal items keep their order and the worst case stays
   O(n log n) even for millions of results. }
@@ -13,10 +14,13 @@ uses
 
 type
   TSortColumn = (scName, scPath, scSize, scModified);
-  TEntryList = array of Int32;
 
 procedure SortEntries(AIndex: TFileIndex; var AList: TEntryList;
   AColumn: TSortColumn; ADescending: Boolean; const ACancelled: PBoolean = nil);
+
+{ Returns the index's name order with AAdded (unsorted) merged in and every
+  entry flagged as deleted left out. O(n + k log k). }
+function MergeIntoNameOrder(AIndex: TFileIndex; AAdded: TEntryList): TEntryList;
 
 implementation
 
@@ -138,6 +142,60 @@ begin
   finally
     S.Free;
   end;
+end;
+
+function MergeIntoNameOrder(AIndex: TFileIndex; AAdded: TEntryList): TEntryList;
+var
+  S: TSorter;
+  Old: TEntryList;
+  I, J, N: Integer;
+
+  procedure Put(AEntry: Int32);
+  begin
+    if not AIndex.IsDeleted(AEntry) then
+    begin
+      Result[N] := AEntry;
+      Inc(N);
+    end;
+  end;
+
+begin
+  Result := nil;
+  SortEntries(AIndex, AAdded, scName, False);
+  Old := AIndex.NameOrder;
+  SetLength(Result, Length(Old) + Length(AAdded));
+  N := 0;
+  I := 0;
+  J := 0;
+  S := TSorter.Create;
+  try
+    S.Index := AIndex;
+    S.Column := scName;
+    while (I < Length(Old)) and (J < Length(AAdded)) do
+      if S.Compare(Old[I], AAdded[J]) <= 0 then
+      begin
+        Put(Old[I]);
+        Inc(I);
+      end
+      else
+      begin
+        Put(AAdded[J]);
+        Inc(J);
+      end;
+  finally
+    S.Free;
+  end;
+  while I < Length(Old) do
+  begin
+    Put(Old[I]);
+    Inc(I);
+  end;
+  while J < Length(AAdded) do
+  begin
+    Put(AAdded[J]);
+    Inc(J);
+  end;
+  SetLength(Result, N);
 end;
 
 end.

@@ -1,8 +1,9 @@
 { Main window: search box on top, virtual result list, status bar.
 
-  The form only coordinates. Scanning, searching and sorting all run in
-  background threads (Scanner, Searcher); a timer polls them, so no thread ever
-  calls into the GUI. }
+  The form only coordinates. Scanning, searching, sorting and watching all run
+  in background threads (Scanner, Searcher, FsWatcher); a timer polls them, so
+  no thread ever calls into the GUI. Live changes are applied here, on the GUI
+  thread, by IndexUpdater after the running search has been stopped. }
 unit MainWindow;
 
 {$mode objfpc}{$H+}
@@ -11,7 +12,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, ComCtrls, StdCtrls, ExtCtrls, Menus,
-  FileIndex, Scanner, Searcher, ResultSort;
+  FileIndex, ScanConfig, Scanner, Searcher, ResultSort, FsWatcher;
 
 type
 
@@ -46,6 +47,10 @@ type
     FIndex: TFileIndex;
     FScanner: TScanner;
     FSearcher: TSearcher;
+    FWatcher: TFsWatcher;
+    FConfig: TScanConfig;
+    FResultText: string;
+    FUpdateText: string;
     FResults: TEntryList;
     FSortColumn: TSortColumn;
     FSortDescending: Boolean;
@@ -53,7 +58,10 @@ type
     procedure StartScan;
     procedure StartSearch;
     procedure StopSearch;
+    procedure StopWatcher;
+    procedure ApplyLiveChanges;
     procedure ShowResults;
+    procedure UpdateStatus;
     function SelectedEntry: Int32;
     procedure SetStatus(const AText: string);
   end;
@@ -66,7 +74,13 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLType, LCLIntf, Clipbrd, ScanConfig, FormatUtils;
+  LCLType, LCLIntf, Clipbrd, FormatUtils, IndexUpdater;
+
+const
+  // batch bursts of file-system events: apply once things are quiet for
+  // QuietMs, but never let changes wait longer than MaxWaitMs
+  QuietMs = 300;
+  MaxWaitMs = 2000;
 
 const
   ColumnSort: array[0..3] of TSortColumn = (scName, scPath, scSize, scModified);
@@ -76,12 +90,14 @@ const
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   FSortColumn := scName;
+  FConfig := DefaultScanConfig;
   StartScan;
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
 begin
   StopSearch;
+  StopWatcher;
   FreeAndNil(FScanner);
   FreeAndNil(FIndex);
 end;
@@ -90,8 +106,10 @@ procedure TMainForm.StartScan;
 begin
   if FScanner <> nil then
     Exit;
+  StopWatcher;  // it reads the index that is about to be replaced
   FScanStart := GetTickCount64;
-  FScanner := TScanner.Create(DefaultScanConfig);
+  FUpdateText := '';
+  FScanner := TScanner.Create(FConfig);
   TimerPoll.Enabled := True;
 end;
 
@@ -102,6 +120,25 @@ begin
     FSearcher.Cancel;
     FreeAndNil(FSearcher);
   end;
+end;
+
+procedure TMainForm.StopWatcher;
+begin
+  FreeAndNil(FWatcher);
+end;
+
+procedure TMainForm.ApplyLiveChanges;
+var
+  Stats: TUpdateStats;
+  Folders: TEntryList;
+begin
+  Folders := FWatcher.TakeChanges;
+  StopSearch;  // the index is about to change
+  Stats := ApplyChanges(FIndex, Folders, FConfig, FWatcher);
+  if (Stats.Added > 0) or (Stats.Removed > 0) or (Stats.Changed > 0) then
+    FUpdateText := Format('bijgewerkt %s: +%d  -%d  ~%d',
+      [FormatDateTime('hh:nn:ss', Now), Stats.Added, Stats.Removed, Stats.Changed]);
+  StartSearch;
 end;
 
 procedure TMainForm.StartSearch;
@@ -129,24 +166,52 @@ begin
       ListResults.Items.Count := 0;
       FIndex.Free;
       FIndex := NewIndex;
-      SetStatus(Format('Index klaar: %s items in %.1f s',
-        [FormatCount(FIndex.Count), (GetTickCount64 - FScanStart) / 1000]));
+      FResultText := Format('index klaar in %.1f s', [(GetTickCount64 - FScanStart) / 1000]);
+      FWatcher := CreateWatcher(FIndex);
       StartSearch;
     end
     else
       SetStatus(Format('Indexeren... %s items', [FormatCount(FScanner.EntryCount)]));
   end;
 
+  if (FWatcher <> nil) and FWatcher.Ready then
+  begin
+    if FWatcher.NeedsRescan then
+    begin
+      // events were lost: the index can no longer be trusted
+      StartScan;
+      Exit;
+    end;
+    if FWatcher.ChangesPending(QuietMs, MaxWaitMs) then
+      ApplyLiveChanges;
+  end;
+
   if (FSearcher <> nil) and FSearcher.Done then
   begin
     FResults := FSearcher.Results;
-    SetStatus(Format('%s resultaten (%d ms)  -  %s items in index',
-      [FormatCount(Length(FResults)), FSearcher.ElapsedMs, FormatCount(FIndex.Count)]));
+    FResultText := Format('%s resultaten (%d ms)',
+      [FormatCount(Length(FResults)), FSearcher.ElapsedMs]);
     FreeAndNil(FSearcher);
     ShowResults;
   end;
 
-  TimerPoll.Enabled := (FScanner <> nil) or (FSearcher <> nil);
+  if (FScanner = nil) and (FIndex <> nil) then
+    UpdateStatus;
+  TimerPoll.Enabled := (FScanner <> nil) or (FSearcher <> nil) or (FWatcher <> nil);
+end;
+
+procedure TMainForm.UpdateStatus;
+var
+  S: string;
+begin
+  S := FResultText + '  -  ' + FormatCount(FIndex.LiveCount) + ' items';
+  if FWatcher <> nil then
+    S := S + '  -  ' + FWatcher.Description
+  else
+    S := S + '  -  niet live (F5 = opnieuw indexeren)';
+  if FUpdateText <> '' then
+    S := S + '  -  ' + FUpdateText;
+  SetStatus(S);
 end;
 
 procedure TMainForm.ShowResults;
@@ -287,7 +352,8 @@ end;
 
 procedure TMainForm.SetStatus(const AText: string);
 begin
-  StatusBar.SimpleText := AText;
+  if StatusBar.SimpleText <> AText then
+    StatusBar.SimpleText := AText;
 end;
 
 end.

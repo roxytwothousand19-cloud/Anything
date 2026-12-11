@@ -141,6 +141,31 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="FormatUtils"/>
       </Unit>
+      <Unit>
+        <Filename Value="src/core/dirreader.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="DirReader"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/fswatcher.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="FsWatcher"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/fanotifyapi.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="FanotifyApi"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/fanotifywatcher.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="FanotifyWatcher"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/indexupdater.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="IndexUpdater"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

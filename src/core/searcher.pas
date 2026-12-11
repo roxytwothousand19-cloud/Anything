@@ -67,60 +67,56 @@ end;
 
 procedure TSearcher.Execute;
 var
-  I, Idx, N, Count: Int32;
+  I, Idx, N, Count, OrderCount: Int32;
   StartTick: QWord;
   Presorted, MatchAll: Boolean;
   Hits: array of Boolean;
 begin
   StartTick := GetTickCount64;
   Count := FIndex.Count;
+  OrderCount := FIndex.NameOrderCount;
   MatchAll := FQuery.IsEmpty;
-  Presorted := (FSortColumn = scName) and FIndex.HasNameOrder;
+  // The name order holds every live entry (scanner and IndexUpdater keep it
+  // that way); it is empty only if the scan was cancelled.
+  Presorted := (FSortColumn = scName) and (OrderCount > 0);
   SetLength(FResults, Count);
   N := 0;
 
   // 1. Filter in memory order (cache friendly). Mark hits, or collect them
-  //    directly when they still need sorting anyway.
-  if not MatchAll then
+  //    directly when they need sorting anyway.
+  if Presorted then
+    SetLength(Hits, Count);
+  for I := 0 to Count - 1 do
   begin
-    if Presorted then
-      SetLength(Hits, Count);
-    for I := 0 to Count - 1 do
-    begin
-      if ((I and $FFFF) = 0) and Terminated then
-        Exit;
-      if FQuery.Matches(FIndex, I) then
-        if Presorted then
-          Hits[I] := True
-        else
-        begin
-          FResults[N] := I;
-          Inc(N);
-        end;
-    end;
+    if ((I and $FFFF) = 0) and Terminated then
+      Exit;
+    if FIndex.IsDeleted(I) then
+      Continue;
+    if MatchAll or FQuery.Matches(FIndex, I) then
+      if Presorted then
+        Hits[I] := True
+      else
+      begin
+        FResults[N] := I;
+        Inc(N);
+      end;
   end;
 
-  // 2. Name order is precomputed by the scanner: walking it yields the hits
-  //    already sorted. Other columns are sorted afterwards.
+  // 2. Walking the precomputed name order yields the hits already sorted.
+  //    Other columns are sorted afterwards.
   if Presorted then
-    for I := 0 to Count - 1 do
+    for I := 0 to OrderCount - 1 do
     begin
       if FDescending then
-        Idx := FIndex.NameOrderAt(Count - 1 - I)
+        Idx := FIndex.NameOrderAt(OrderCount - 1 - I)
       else
         Idx := FIndex.NameOrderAt(I);
-      if MatchAll or Hits[Idx] then
+      if Hits[Idx] then
       begin
         FResults[N] := Idx;
         Inc(N);
       end;
-    end
-  else if MatchAll then
-  begin
-    for I := 0 to Count - 1 do
-      FResults[I] := I;
-    N := Count;
-  end;
+    end;
   SetLength(FResults, N);
 
   if not Presorted then

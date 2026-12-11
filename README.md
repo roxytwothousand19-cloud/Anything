@@ -2,7 +2,8 @@
 
 Take on Everything: een razendsnelle bestandszoeker voor Linux en macOS, in
 Free Pascal / Lazarus. Bij het starten wordt het hele bestandssysteem
-geïndexeerd; daarna zie je de resultaten terwijl je typt.
+geïndexeerd; daarna zie je de resultaten terwijl je typt. Op Linux blijft de
+index via fanotify live bijgewerkt.
 
 ## Bouwen
 
@@ -50,12 +51,17 @@ anything.lpr / .lpi        programma en project
 src/core/                  geen LCL-afhankelijkheid (alleen LazUtils)
   fileindex.pas            de index: naam + ouder per item, mappaden gecachet
   scanconfig.pas           wat er geïndexeerd en overgeslagen wordt
+  dirreader.pas            één map inlezen (opendir/readdir/lstat)
   scanner.pas              bestandssysteem inlezen met meerdere threads
   wildcard.pas             * en ? matchen
   searchquery.pas          zoekopdracht parsen en items testen
   resultsort.pas           resultaten sorteren (merge sort)
   searcher.pas             één zoekopdracht in een achtergrondthread
   formatutils.pas          grootte, datum, aantallen weergeven
+  fswatcher.pas            basis voor live bijwerken (platformonafhankelijk)
+  fanotifyapi.pas          Linux fanotify-koppeling (glibc)
+  fanotifywatcher.pas      live bijwerken op Linux
+  indexupdater.pas         gewijzigde mappen opnieuw inlezen, index bijwerken
 src/gui/
   mainwindow.pas / .lfm    het venster; coördineert alleen
 tests/coretest.lpr         console-tests en benchmark van de kern
@@ -79,14 +85,42 @@ tests/coretest.lpr         console-tests en benchmark van de kern
 - **GUI:** een virtuele lijst (`OwnerData`) vraagt alleen de zichtbare regels
   op. Een timer peilt scanner en zoekthread; threads roepen nooit de GUI aan.
 
-Op dit systeem (613.000 items): scan ±3 s, zoeken op naam 5–100 ms, op
-extensie of pad 0,2–0,35 s.
+Op dit systeem (613.000 items): scan ±3 s, watcher klaar in 0,5 s (29.800
+mappen), zoeken op naam 5–100 ms, op extensie of pad 0,2–0,35 s.
+
+## Live bijwerken (Linux)
+
+Na de scan start een fanotify-watcher. Die kiest zelf een van twee modi; de
+statusbalk laat zien welke:
+
+- **Per map** (standaard, zonder rechten, kernel 5.13+): één markering per
+  map. Maximaal `/proc/sys/fs/fanotify/max_user_marks` mappen (hier 65.168;
+  verhogen met `sysctl fs.fanotify.max_user_marks=...`).
+- **Hele bestandssysteem**: één markering per bestandssysteem, geen limiet.
+  Nodig: root, of de capability op het programma:
+  `sudo setcap cap_sys_admin+ep ./anything`. Let op: `cap_sys_admin` geeft het
+  programma veel rechten.
+
+Hoe het werkt:
+- fanotify meldt per gebeurtenis de *file handle* van de map waarin iets
+  veranderde. Bij het starten maakt de watcher met `name_to_handle_at` (kan
+  zonder rechten) een tabel van handle naar map in de index.
+- De watcher meldt alleen *welke* mappen veranderd zijn. Het venster
+  verzamelt die (pas 300 ms na de laatste gebeurtenis, uiterlijk na 2 s), stopt
+  de lopende zoekopdracht en laat `IndexUpdater` de mappen opnieuw inlezen:
+  nieuwe items erbij, verdwenen items gemarkeerd als verwijderd (mappen met
+  alles eronder), grootte en datum bijgewerkt. Een map die van buiten
+  binnenkomt wordt in zijn geheel ingelezen en meteen ook bewaakt.
+- Raakt fanotify gebeurtenissen kwijt (wachtrij vol), dan volgt een volledige
+  nieuwe scan.
+- Wijzigingen tijdens de eerste scan worden niet gezien; F5 indexeert opnieuw.
+
+`tests/coretest` test dit met echte bestandsoperaties (aanmaken, wijzigen,
+map van buiten erin verplaatsen, hernoemen, map verwijderen).
 
 ## Volgende stappen
 
-- **Live bijwerken:** nu bouw je de index opnieuw op met F5. Linux: `fanotify`
-  (kernel 5.1+, vereist root voor het hele bestandssysteem) of `inotify`
-  per map. macOS: FSEvents.
+- **macOS live bijwerken** met FSEvents (een `TFsWatcher`-subklasse).
 - **Index op schijf** bewaren, zodat starten direct gaat en daarna op de
   achtergrond wordt bijgewerkt.
 - Zoeken met reguliere expressies, filters op grootte en datum

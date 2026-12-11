@@ -1,16 +1,19 @@
 { In-memory index of all files and folders.
 
-  Every entry stores only its own name plus the index of its parent folder, so
-  a full path is rebuilt on demand by walking up the parent chain. Root entries
-  (Parent = -1) store their complete path as name, e.g. '/' or '/home/user'.
+  Every entry stores only its own name plus the index of its parent folder.
+  Root entries (Parent = -1) store their complete path as name, e.g. '/'.
 
-  A parent is always added before its children, so after the scan Finish can
-  compute the path of every folder in a single forward pass. From then on a
-  full path is one string concatenation instead of a walk up the tree.
+  A parent is always added before its children, so Finish can compute the path
+  of every folder in a single forward pass. From then on a full path is one
+  string concatenation instead of a walk up the tree.
 
-  Thread safety: the scanner adds entries under its own lock. Once Finish has
-  been called the index is never modified again, so searches and the GUI can
-  read it from any thread without locking. }
+  Live updates (IndexUpdater) may change the index after Finish: entries are
+  then appended (folder paths kept up to date) or flagged efDeleted, never
+  moved or removed, so entry numbers stay valid.
+
+  Thread safety: the scanner adds entries under its own lock. After Finish the
+  index is read by searches without locking; whoever changes it (the GUI, via
+  IndexUpdater) must make sure no search is running at that moment. }
 unit FileIndex;
 
 {$mode objfpc}{$H+}
@@ -18,7 +21,7 @@ unit FileIndex;
 interface
 
 type
-  TEntryFlag = (efDir, efSymlink);
+  TEntryFlag = (efDir, efSymlink, efDeleted);
   TEntryFlags = set of TEntryFlag;
 
   TFileEntry = record
@@ -31,15 +34,19 @@ type
   end;
   PFileEntry = ^TFileEntry;
 
+  TEntryList = array of Int32;
+
   TFileIndex = class
   private
     FEntries: array of TFileEntry;
     FCount: Int32;
     FDirCount: Int32;
+    FDeletedCount: Int32;
     FDirPaths: array of string;       // per entry; only set for folders
     FDirPathsLower: array of string;  // lowercase variant, for path searches
     FFinished: Boolean;
-    FNameOrder: array of Int32;       // all entries, sorted by name
+    FNameOrder: TEntryList;           // all entries, sorted by name
+    procedure SetDirPath(AIndex: Int32);
   public
     { Appends an entry and returns its index. Not thread-safe. }
     function Add(const AName: string; AParent: Int32; ASize, AMTime: Int64;
@@ -47,6 +54,7 @@ type
     { Pointer into the entry table. Only valid while no entries are added. }
     function Entry(AIndex: Int32): PFileEntry; inline;
     function IsDir(AIndex: Int32): Boolean; inline;
+    function IsDeleted(AIndex: Int32): Boolean; inline;
     { Full path of the entry itself. }
     function FullPath(AIndex: Int32): string;
     { Full path of the folder that contains the entry. }
@@ -55,13 +63,24 @@ type
     function FullPathLower(AIndex: Int32): string;
     { Call once after the scan: frees spare capacity, caches folder paths. }
     procedure Finish;
-    { Stores the permutation of all entries sorted by name (set by the scanner,
-      which owns the sorting code). Lets name-sorted searches skip sorting. }
-    procedure SetNameOrder(const AOrder: array of Int32);
+
+    { Live updates }
+    procedure UpdateStat(AIndex: Int32; ASize, AMTime: Int64);
+    { Flags the entry as deleted (not its children; see IndexUpdater). }
+    procedure MarkDeleted(AIndex: Int32);
+
+    { Name order: the permutation of all entries sorted by name. Computed by
+      the scanner and IndexUpdater, which own the sorting code. Lets
+      name-sorted searches skip sorting. }
+    procedure SetNameOrder(const AOrder: TEntryList);
+    function NameOrder: TEntryList;
     function NameOrderAt(APos: Int32): Int32; inline;
-    function HasNameOrder: Boolean;
+    function NameOrderCount: Int32;
+
     property Count: Int32 read FCount;
     property DirCount: Int32 read FDirCount;
+    { Entries not flagged as deleted. }
+    function LiveCount: Int32;
   end;
 
 { Joins a folder path and a name with exactly one '/' between them. }
@@ -103,6 +122,17 @@ begin
   Inc(FCount);
   if efDir in AFlags then
     Inc(FDirCount);
+  if FFinished then
+  begin
+    // live update: keep the folder path cache in step with the entries
+    if Length(FDirPaths) < Length(FEntries) then
+    begin
+      SetLength(FDirPaths, Length(FEntries));
+      SetLength(FDirPathsLower, Length(FEntries));
+    end;
+    if efDir in AFlags then
+      SetDirPath(Result);
+  end;
 end;
 
 function TFileIndex.Entry(AIndex: Int32): PFileEntry;
@@ -113,6 +143,11 @@ end;
 function TFileIndex.IsDir(AIndex: Int32): Boolean;
 begin
   Result := efDir in FEntries[AIndex].Flags;
+end;
+
+function TFileIndex.IsDeleted(AIndex: Int32): Boolean;
+begin
+  Result := efDeleted in FEntries[AIndex].Flags;
 end;
 
 function TFileIndex.FullPath(AIndex: Int32): string;
@@ -149,13 +184,60 @@ begin
     Result := UTF8LowerCase(FullPath(AIndex));
 end;
 
-procedure TFileIndex.SetNameOrder(const AOrder: array of Int32);
+procedure TFileIndex.SetDirPath(AIndex: Int32);
 var
-  I: Integer;
+  P: Int32;
 begin
-  SetLength(FNameOrder, Length(AOrder));
-  for I := 0 to High(AOrder) do
-    FNameOrder[I] := AOrder[I];
+  P := FEntries[AIndex].Parent;
+  if P < 0 then
+  begin
+    FDirPaths[AIndex] := FEntries[AIndex].Name;
+    FDirPathsLower[AIndex] := FEntries[AIndex].NameLower;
+  end
+  else
+  begin
+    FDirPaths[AIndex] := JoinPath(FDirPaths[P], FEntries[AIndex].Name);
+    FDirPathsLower[AIndex] := JoinPath(FDirPathsLower[P], FEntries[AIndex].NameLower);
+  end;
+end;
+
+procedure TFileIndex.Finish;
+var
+  I: Int32;
+begin
+  SetLength(FEntries, FCount);
+  SetLength(FDirPaths, FCount);
+  SetLength(FDirPathsLower, FCount);
+  for I := 0 to FCount - 1 do
+    if efDir in FEntries[I].Flags then
+      SetDirPath(I);
+  FFinished := True;
+end;
+
+procedure TFileIndex.UpdateStat(AIndex: Int32; ASize, AMTime: Int64);
+begin
+  FEntries[AIndex].Size := ASize;
+  FEntries[AIndex].MTime := AMTime;
+end;
+
+procedure TFileIndex.MarkDeleted(AIndex: Int32);
+begin
+  if efDeleted in FEntries[AIndex].Flags then
+    Exit;
+  Include(FEntries[AIndex].Flags, efDeleted);
+  Inc(FDeletedCount);
+  if efDir in FEntries[AIndex].Flags then
+    Dec(FDirCount);
+end;
+
+procedure TFileIndex.SetNameOrder(const AOrder: TEntryList);
+begin
+  FNameOrder := AOrder;
+end;
+
+function TFileIndex.NameOrder: TEntryList;
+begin
+  Result := FNameOrder;
 end;
 
 function TFileIndex.NameOrderAt(APos: Int32): Int32;
@@ -163,34 +245,14 @@ begin
   Result := FNameOrder[APos];
 end;
 
-function TFileIndex.HasNameOrder: Boolean;
+function TFileIndex.NameOrderCount: Int32;
 begin
-  Result := Length(FNameOrder) = FCount;
+  Result := Length(FNameOrder);
 end;
 
-procedure TFileIndex.Finish;
-var
-  I, P: Int32;
+function TFileIndex.LiveCount: Int32;
 begin
-  SetLength(FEntries, FCount);
-  SetLength(FDirPaths, FCount);
-  SetLength(FDirPathsLower, FCount);
-  for I := 0 to FCount - 1 do
-    if efDir in FEntries[I].Flags then
-    begin
-      P := FEntries[I].Parent;
-      if P < 0 then
-      begin
-        FDirPaths[I] := FEntries[I].Name;
-        FDirPathsLower[I] := FEntries[I].NameLower;
-      end
-      else
-      begin
-        FDirPaths[I] := JoinPath(FDirPaths[P], FEntries[I].Name);
-        FDirPathsLower[I] := JoinPath(FDirPathsLower[P], FEntries[I].NameLower);
-      end;
-    end;
-  FFinished := True;
+  Result := FCount - FDeletedCount;
 end;
 
 end.

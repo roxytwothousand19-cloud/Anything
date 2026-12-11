@@ -6,7 +6,7 @@
   short locked step. The scan is done when the queue is empty and no worker is
   still reading a folder.
 
-  Only POSIX calls from BaseUnix are used, so this works on Linux and macOS.
+  Reading a folder is done by DirReader (POSIX only, so Linux and macOS).
   Symbolic links are indexed but never followed. }
 unit Scanner;
 
@@ -48,7 +48,7 @@ type
 implementation
 
 uses
-  SysUtils, BaseUnix, ResultSort;
+  SysUtils, BaseUnix, ResultSort, DirReader;
 
 type
   TScanWorker = class(TThread)
@@ -58,13 +58,6 @@ type
     procedure Execute; override;
   public
     constructor Create(AOwner: TScanner);
-  end;
-
-  TDirItem = record
-    Name: string;
-    Size: Int64;
-    MTime: Int64;
-    Flags: TEntryFlags;
   end;
 
 { TScanWorker }
@@ -163,50 +156,16 @@ end;
 
 procedure TScanner.ReadFolder(const APath: string; AIndex: Int32);
 var
-  Dir: PDir;
-  Ent: PDirent;
-  St: Stat;
-  Items: array of TDirItem;
+  Items: TDirItems;
   ItemCount, I: Integer;
-  Name, Full: string;
+  Full: string;
   NewIdx: Int32;
 begin
-  ItemCount := 0;
   Items := nil;
-  Dir := fpOpendir(PChar(APath));
-  if Dir <> nil then
-  begin
-    repeat
-      Ent := fpReaddir(Dir^);
-      if Ent = nil then
-        Break;
-      Name := StrPas(PChar(@Ent^.d_name[0]));
-      if (Name = '.') or (Name = '..') then
-        Continue;
-      Full := JoinPath(APath, Name);
-      if fpLstat(PChar(Full), St) <> 0 then
-        Continue;
-      if ItemCount = Length(Items) then
-        SetLength(Items, ItemCount * 2 + 16);
-      with Items[ItemCount] do
-      begin
-        Name := StrPas(PChar(@Ent^.d_name[0]));
-        MTime := St.st_mtime;
-        Flags := [];
-        if fpS_ISDIR(St.st_mode) then
-        begin
-          Include(Flags, efDir);
-          Size := 0;
-        end
-        else
-          Size := St.st_size;
-        if fpS_ISLNK(St.st_mode) then
-          Include(Flags, efSymlink);
-      end;
-      Inc(ItemCount);
-    until Terminated;
-    fpClosedir(Dir^);
-  end;
+  if Terminated then
+    ItemCount := 0
+  else
+    ItemCount := ReadDirectory(APath, Items);  // no lock: this is the slow part
 
   FLock.Enter;
   try
