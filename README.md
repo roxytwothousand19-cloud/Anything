@@ -1,128 +1,127 @@
-# Anything
+# <img src="docs/melon.png" alt="" width="32" height="32"> Anything
 
-Take on Everything: een razendsnelle bestandszoeker voor Linux en macOS, in
-Free Pascal / Lazarus. Bij het starten wordt het hele bestandssysteem
-geïndexeerd; daarna zie je de resultaten terwijl je typt. Op Linux blijft de
-index via fanotify live bijgewerkt.
+Take on Everything: a very fast file search tool for Linux and macOS, written
+in Free Pascal / Lazarus. On startup it indexes the whole file system; after
+that, results appear as you type. On Linux the index is kept up to date live
+through fanotify.
 
-## Bouwen
+## Building
 
-Nodig: Free Pascal 3.2.2+ en Lazarus 4.x (`lazbuild`).
+Requires Free Pascal 3.2.2+ and Lazarus 4.x (`lazbuild`).
 
 ```bash
 lazbuild anything.lpi                          # Linux, debug
-lazbuild --build-mode=Release anything.lpi     # Linux, geoptimaliseerd
+lazbuild --build-mode=Release anything.lpi     # Linux, optimized
 ./anything
 ```
 
-Op een Mac: `lazbuild --build-mode=macOS anything.lpi` (Cocoa, app-bundle).
+On a Mac: `lazbuild --build-mode=macOS anything.lpi` (Cocoa, app bundle).
 
-Tests van de kern (zonder GUI), inclusief een scan en timing van een paar
-zoekopdrachten:
+Core tests (no GUI), including live-update tests, a full scan and timings for
+a few searches:
 
 ```bash
-lazbuild tests/coretest.lpi && tests/coretest [map]
+lazbuild tests/coretest.lpi && tests/coretest [folder]
 ```
 
-## Zoeken
+## Searching
 
-Alle termen moeten passen, hoofdletters maken niet uit.
+All terms must match; case is ignored.
 
-| Invoer           | Betekenis                                        |
+| Input            | Meaning                                          |
 |------------------|--------------------------------------------------|
-| `woord`          | naam bevat "woord"                               |
-| `*.pas`  `a?c`   | jokertekens, op de hele naam                     |
-| `"twee woorden"` | aanhalingstekens: spaties horen bij de term      |
-| `!backup`        | negatie: naam mag het níet bevatten              |
-| `ext:png;jpg`    | extensie is een van deze                         |
-| `path:src/gui`   | volledig pad bevat de tekst (term met `/` ook)   |
-| `file:` `folder:`| alleen bestanden / alleen mappen                 |
+| `word`           | name contains "word"                             |
+| `*.pas`  `a?c`   | wildcards, matched against the whole name        |
+| `"two words"`    | quotes: spaces are part of the term              |
+| `!backup`        | negation: name must *not* contain it             |
+| `ext:png;jpg`    | extension is one of these                        |
+| `path:src/gui`   | full path contains the text (so does any term with `/`) |
+| `file:` `folder:`| files only / folders only                        |
 
-Toetsen: **pijl omlaag** naar de lijst, **Enter** opent, **Ctrl+Enter** opent
-de map, **Esc** terug naar het zoekveld, **F5** index opnieuw opbouwen. Klik op
-een kolomkop om te sorteren.
+Keys: **Down arrow** moves to the list, **Enter** opens, **Ctrl+Enter** opens
+the containing folder, **Esc** returns to the search box, **F5** rebuilds the
+index. Click a column header to sort.
 
-## Opbouw
+## Structure
 
-Elke unit doet één ding:
+Each unit does one thing:
 
 ```
-anything.lpr / .lpi        programma en project
-src/core/                  geen LCL-afhankelijkheid (alleen LazUtils)
-  fileindex.pas            de index: naam + ouder per item, mappaden gecachet
-  scanconfig.pas           wat er geïndexeerd en overgeslagen wordt
-  dirreader.pas            één map inlezen (opendir/readdir/lstat)
-  scanner.pas              bestandssysteem inlezen met meerdere threads
-  wildcard.pas             * en ? matchen
-  searchquery.pas          zoekopdracht parsen en items testen
-  resultsort.pas           resultaten sorteren (merge sort)
-  searcher.pas             één zoekopdracht in een achtergrondthread
-  formatutils.pas          grootte, datum, aantallen weergeven
-  fswatcher.pas            basis voor live bijwerken (platformonafhankelijk)
-  fanotifyapi.pas          Linux fanotify-koppeling (glibc)
-  fanotifywatcher.pas      live bijwerken op Linux
-  indexupdater.pas         gewijzigde mappen opnieuw inlezen, index bijwerken
+anything.lpr / .lpi        program and project
+src/core/                  no LCL dependency (LazUtils only)
+  fileindex.pas            the index: name + parent per entry, folder paths cached
+  scanconfig.pas           what gets indexed and what is skipped
+  dirreader.pas            reads one folder (opendir/readdir/lstat)
+  scanner.pas              multi-threaded file system scan
+  wildcard.pas             * and ? matching
+  searchquery.pas          parses a query and tests entries against it
+  resultsort.pas           sorts results (merge sort), maintains name order
+  searcher.pas             runs one search in a background thread
+  formatutils.pas          formats sizes, dates and counts
+  fswatcher.pas            base class for live updates (platform-neutral)
+  fanotifyapi.pas          Linux fanotify bindings (glibc)
+  fanotifywatcher.pas      live updates on Linux
+  indexupdater.pas         re-reads changed folders and updates the index
 src/gui/
-  mainwindow.pas / .lfm    het venster; coördineert alleen
-tests/coretest.lpr         console-tests en benchmark van de kern
+  mainwindow.pas / .lfm    the window; only coordinates
+tests/coretest.lpr         console tests and benchmark for the core
 ```
 
-## Hoe het werkt
+## How it works
 
-- **Index:** elk item bewaart alleen zijn naam en de index van zijn map. Een
-  map komt altijd vóór zijn inhoud in de index, dus na de scan worden alle
-  mappaden in één doorgang opgebouwd. Een volledig pad is dan één
-  samenvoeging.
-- **Scannen:** werkthreads nemen een map uit een gedeelde wachtrij, lezen die
-  zonder lock in (`opendir`/`readdir`/`lstat`, puur POSIX, dus ook macOS) en
-  voegen het resultaat in één korte gelockte stap toe. Symbolische links worden
-  geïndexeerd maar niet gevolgd.
-- **Zoeken:** de index wordt na de scan niet meer veranderd, dus zoeken leest
-  zonder locks. Na de scan wordt de index één keer op naam gesorteerd. Een
-  zoekopdracht filtert in geheugenvolgorde (goed voor de cache), markeert de
-  treffers en loopt dan de naamvolgorde af. Zo komen de resultaten gesorteerd
-  binnen zonder dat er gesorteerd hoeft te worden.
-- **GUI:** een virtuele lijst (`OwnerData`) vraagt alleen de zichtbare regels
-  op. Een timer peilt scanner en zoekthread; threads roepen nooit de GUI aan.
+- **Index:** each entry stores only its own name and the index of its folder.
+  A folder always comes before its contents in the index, so after the scan
+  all folder paths are built in a single pass. A full path is then a single
+  string concatenation.
+- **Scanning:** worker threads take a folder from a shared queue, read it
+  without holding a lock (`opendir`/`readdir`/`lstat`, plain POSIX, so macOS
+  works too) and add the result in one short locked step. Symbolic links are
+  indexed but never followed.
+- **Searching:** searches read the index without locks; live updates are only
+  applied while no search is running. After the scan the index is sorted by
+  name once. A search filters in memory order (cache friendly), marks the
+  hits, then walks the name order, so results come out sorted without any
+  sorting.
+- **GUI:** a virtual list (`OwnerData`) only asks for the visible rows. A
+  timer polls the scanner, search thread and watcher; threads never call into
+  the GUI.
 
-Op dit systeem (613.000 items): scan ±3 s, watcher klaar in 0,5 s (29.800
-mappen), zoeken op naam 5–100 ms, op extensie of pad 0,2–0,35 s.
+On a test machine (613,000 entries): scan ±3 s, watcher ready in 0.5 s
+(29,800 folders), name searches 5–100 ms, extension or path searches
+0.2–0.35 s.
 
-## Live bijwerken (Linux)
+## Live updates (Linux)
 
-Na de scan start een fanotify-watcher. Die kiest zelf een van twee modi; de
-statusbalk laat zien welke:
+After the scan a fanotify watcher starts. It picks one of two modes by itself;
+the status bar shows which:
 
-- **Per map** (standaard, zonder rechten, kernel 5.13+): één markering per
-  map. Maximaal `/proc/sys/fs/fanotify/max_user_marks` mappen (hier 65.168;
-  verhogen met `sysctl fs.fanotify.max_user_marks=...`).
-- **Hele bestandssysteem**: één markering per bestandssysteem, geen limiet.
-  Nodig: root, of de capability op het programma:
-  `sudo setcap cap_sys_admin+ep ./anything`. Let op: `cap_sys_admin` geeft het
-  programma veel rechten.
+- **Per folder** (default, no privileges needed, kernel 5.13+): one mark per
+  folder, up to `/proc/sys/fs/fanotify/max_user_marks` folders (raise it with
+  `sysctl fs.fanotify.max_user_marks=...`).
+- **Whole file system**: one mark per file system, no limit. Requires root, or
+  the capability on the binary: `sudo setcap cap_sys_admin+ep ./anything`.
+  Note: `cap_sys_admin` grants the program broad privileges.
 
-Hoe het werkt:
-- fanotify meldt per gebeurtenis de *file handle* van de map waarin iets
-  veranderde. Bij het starten maakt de watcher met `name_to_handle_at` (kan
-  zonder rechten) een tabel van handle naar map in de index.
-- De watcher meldt alleen *welke* mappen veranderd zijn. Het venster
-  verzamelt die (pas 300 ms na de laatste gebeurtenis, uiterlijk na 2 s), stopt
-  de lopende zoekopdracht en laat `IndexUpdater` de mappen opnieuw inlezen:
-  nieuwe items erbij, verdwenen items gemarkeerd als verwijderd (mappen met
-  alles eronder), grootte en datum bijgewerkt. Een map die van buiten
-  binnenkomt wordt in zijn geheel ingelezen en meteen ook bewaakt.
-- Raakt fanotify gebeurtenissen kwijt (wachtrij vol), dan volgt een volledige
-  nieuwe scan.
-- Wijzigingen tijdens de eerste scan worden niet gezien; F5 indexeert opnieuw.
+How it works:
+- For each event fanotify reports the *file handle* of the folder in which
+  something changed. At startup the watcher uses `name_to_handle_at` (no
+  privileges needed) to build a table from handle to folder in the index.
+- The watcher only reports *which* folders changed. The window collects them
+  (300 ms after the last event, at most 2 s), stops the running search and
+  lets `IndexUpdater` re-read those folders: new entries are added, vanished
+  entries are flagged as deleted (folders including everything below them),
+  size and date are updated. A folder moved in from elsewhere is read in full
+  and watched straight away.
+- If fanotify loses events (queue overflow), a full rescan follows.
+- Changes made during the initial scan are not seen; F5 rebuilds the index.
 
-`tests/coretest` test dit met echte bestandsoperaties (aanmaken, wijzigen,
-map van buiten erin verplaatsen, hernoemen, map verwijderen).
+`tests/coretest` tests this with real file operations (create, modify, move a
+folder in from outside, rename, delete a folder).
 
-## Volgende stappen
+## Next steps
 
-- **macOS live bijwerken** met FSEvents (een `TFsWatcher`-subklasse).
-- **Index op schijf** bewaren, zodat starten direct gaat en daarna op de
-  achtergrond wordt bijgewerkt.
-- Zoeken met reguliere expressies, filters op grootte en datum
-  (`size:>1mb`, `dm:today`).
-- Instellingen voor mappen om te indexeren of over te slaan.
+- **macOS live updates** with FSEvents (a `TFsWatcher` subclass).
+- **Persist the index to disk**, so startup is instant and the index is
+  refreshed in the background.
+- Regular expression search, size and date filters (`size:>1mb`, `dm:today`).
+- Settings for folders to index or skip.

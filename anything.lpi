@@ -12,6 +12,7 @@
       <Title Value="Anything"/>
       <Scaled Value="True"/>
       <ResourceType Value="res"/>
+      <Icon Value="0"/>
       <UseXPManifest Value="True"/>
       <XPManifest>
         <DpiAware Value="True"/>
